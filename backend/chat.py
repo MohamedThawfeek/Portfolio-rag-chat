@@ -1,24 +1,17 @@
 import os
 from dotenv import load_dotenv
-# pyrefly: ignore[missing-import]
+
 from langchain_classic.agents import initialize_agent, AgentType
-# pyrefly: ignore[missing-import]
 from langchain_google_genai import (
     ChatGoogleGenerativeAI,
     GoogleGenerativeAIEmbeddings
 )
-# pyrefly: ignore[missing-import]
 from langchain_community.document_loaders import PyPDFLoader
-# pyrefly: ignore[missing-import]
-from langchain_community.vectorstores import FAISS
-# pyrefly: ignore[missing-import]
+from langchain_chroma import Chroma
 from langchain_text_splitters import RecursiveCharacterTextSplitter
-# pyrefly: ignore[missing-import]
-from langchain_classic.chains import ConversationalRetrievalChain
-# pyrefly: ignore[missing-import]
+from langchain_classic.chains import RetrievalQA
 from langchain_classic.memory import ConversationBufferMemory
-# pyrefly: ignore[missing-import]
-from langchain_core.tools import StructuredTool
+from langchain_core.tools import Tool
 
 load_dotenv()
 
@@ -29,9 +22,13 @@ load_dotenv()
 
 gemini_key = os.getenv("GEMINI_API_KEY")
 
+if not gemini_key:
+    raise ValueError("GEMINI_API_KEY is missing")
+
 gemini_llm = ChatGoogleGenerativeAI(
     model="gemini-3.5-flash-lite",
-    temperature=0
+    temperature=0,
+    api_key=gemini_key
 )
 
 
@@ -70,22 +67,22 @@ gemini_embeddings = GoogleGenerativeAIEmbeddings(
 # 5. CREATE VECTOR DATABASE
 # ============================================================
 
-vectorstore_faiss = FAISS.from_documents(
+vectorstore_chroma = Chroma.from_documents(
     documents=documents,
-    embedding=gemini_embeddings
+    embedding=gemini_embeddings,
+    collection_name="gemini_chroma_db"
 )
 
-retriever = vectorstore_faiss.as_retriever()
+retriever = vectorstore_chroma.as_retriever()
 
 
 # ============================================================
 # 6. CREATE RAG CHAIN
 # ============================================================
 
-rag_chain = ConversationalRetrievalChain.from_llm(
+qa_chain = RetrievalQA.from_chain_type(
     llm=gemini_llm,
-    retriever=retriever,
-    return_source_documents=False
+    retriever=retriever
 )
 
 
@@ -100,31 +97,32 @@ memory = ConversationBufferMemory(
 
 
 # ============================================================
-# 8. CREATE RAG TOOL FUNCTION
+# 8. CREATE TOOL FUNCTION
 # ============================================================
 
-def rag_tool_memory_fn(question: str):
+def qa_tool_fn(question: str):
 
-    result = rag_chain.invoke({
-        "question": question,
-        "chat_history": memory.chat_memory.messages
+    result = qa_chain.invoke({
+        "query": question
     })
 
-    return result["answer"]
+    return result["result"]
 
 
 # ============================================================
-# 9. CREATE STRUCTURED TOOL
+# 9. CREATE TOOL
 # ============================================================
 
-rag_tool_memory = StructuredTool.from_function(
-    name="RAG_Tool",
+qa_tool = Tool(
+    name="LangchainRetriever",
+    func=qa_tool_fn,
     description="""
-    Use this tool to answer questions based on the resume.
-    Return accurate information from the retrieved documents.
+    Use this tool to answer questions about the resume,
+    including personal details, skills, work experience,
+    education and projects.
+
     Do not invent information.
-    """,
-    func=rag_tool_memory_fn
+    """
 )
 
 
@@ -133,12 +131,13 @@ rag_tool_memory = StructuredTool.from_function(
 # ============================================================
 
 agent = initialize_agent(
-    tools=[rag_tool_memory],
+    tools=[qa_tool],
     llm=gemini_llm,
     agent=AgentType.CONVERSATIONAL_REACT_DESCRIPTION,
-    verbose=False,
+    verbose=True,
     memory=memory,
-    handle_parsing_errors=True
+    handle_parsing_errors=True,
+    max_iterations=3
 )
 
 print("RAG Chatbot loaded successfully!")
