@@ -80,9 +80,10 @@ retriever = vectorstore_chroma.as_retriever()
 # 6. CREATE RAG CHAIN
 # ============================================================
 
+
 qa_chain = RetrievalQA.from_chain_type(
     llm=gemini_llm,
-    retriever=retriever
+    retriever=retriever,
 )
 
 
@@ -116,13 +117,21 @@ def qa_tool_fn(question: str):
 qa_tool = Tool(
     name="LangchainRetriever",
     func=qa_tool_fn,
-    description="""
-    Use this tool to answer questions about the resume,
-    including personal details, skills, work experience,
-    education and projects.
+     description="""
+    Use this tool for every user question.
 
-    Do not invent information.
-    """
+    - Answer in a friendly, natural, and professional tone.
+    - Answer strictly based on the retrieved documents.
+    - Provide clear and easy-to-understand responses.
+    - Never use general knowledge or external information.
+    - Never assume, invent, or hallucinate information.
+    - If the question is unrelated to the retrieved documents
+      or the answer is unavailable, respond exactly:
+      "Sorry, I don't know."
+    - Do not provide additional explanations, suggestions,
+      or alternative answers when information is unavailable.
+    """,
+    return_direct=True
 )
 
 
